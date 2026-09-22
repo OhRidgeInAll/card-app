@@ -4,6 +4,11 @@ export interface CardAttributes {
   [key: string]: unknown;
 }
 
+export interface Tag {
+  id: number;
+  label: string;
+}
+
 export interface CollectionRow {
   id: number;
   card_id: number;
@@ -20,6 +25,12 @@ export interface CollectionRow {
   printing_image_url: string | null;
   printing_attributes: string | null;
 }
+
+// What the collection table actually renders. 
+// See lib/collection.ts.
+export type CollectionListRow = Omit<CollectionRow, 'printing_external_id' | 'printing_attributes'>;
+
+export type CollectionListItem = CollectionListRow & { tags: Tag[] };
 
 export interface ScryfallSearchResult {
   external_id: string;

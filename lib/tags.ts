@@ -1,9 +1,7 @@
 import { db } from './db';
+import type { Tag } from '@/types/card';
 
-export interface Tag {
-  id: number;
-  label: string;
-}
+export type { Tag };
 
 export function findOrCreateTag(label: string): Tag {
   const clean = label.trim();

@@ -12,6 +12,11 @@ CREATE TABLE IF NOT EXISTS cards (
   UNIQUE (game, external_id)
 );
 
+-- Every collection and deck listing filters by game and orders by name, so
+-- this index lets SQLite walk the rows in output order instead of sorting the
+-- whole result set on each request.
+CREATE INDEX IF NOT EXISTS idx_cards_game_name ON cards (game, name);
+
 -- How many physical copies you own. Split by condition so "3 NM + 1 LP" of the
 -- same card are tracked separately. The printing_* columns are an annotation, they
 -- record which printing this row's copies are (MTG only, set via
