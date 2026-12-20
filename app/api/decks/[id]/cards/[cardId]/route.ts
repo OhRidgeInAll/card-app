@@ -1,15 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { parseId } from '@/lib/api';
 
 interface RouteParams {
   params: Promise<{ id: string; cardId: string }>;
 }
 
 export async function PATCH(request: NextRequest, { params }: RouteParams) {
-  const { id: idParam, cardId: cardIdParam } = await params;
-  const deckId = Number(idParam);
-  const cardId = Number(cardIdParam);
-  if (!Number.isFinite(deckId) || !Number.isFinite(cardId)) {
+  const { id, cardId: cardIdParam } = await params;
+  const deckId = parseId(id);
+  const cardId = parseId(cardIdParam);
+  if (deckId === null || cardId === null) {
     return NextResponse.json({ error: 'Invalid deck or card id' }, { status: 400 });
   }
 
@@ -49,10 +50,10 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 }
 
 export async function DELETE(_request: NextRequest, { params }: RouteParams) {
-  const { id: idParam, cardId: cardIdParam } = await params;
-  const deckId = Number(idParam);
-  const cardId = Number(cardIdParam);
-  if (!Number.isFinite(deckId) || !Number.isFinite(cardId)) {
+  const { id, cardId: cardIdParam } = await params;
+  const deckId = parseId(id);
+  const cardId = parseId(cardIdParam);
+  if (deckId === null || cardId === null) {
     return NextResponse.json({ error: 'Invalid deck or card id' }, { status: 400 });
   }
 

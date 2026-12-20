@@ -1,8 +1,9 @@
+import { getBinders } from '@/lib/binders';
 import { getCollection } from '@/lib/collection';
 import { getAllTags } from '@/lib/tags';
 import { getCacheMeta } from '@/lib/scryfall-cache';
-import CollectionView from '@/app/CollectionView';
-import RefreshCacheButton from '@/app/RefreshCacheButton';
+import CollectionView from '@/components/CollectionView';
+import RefreshCacheButton from '@/components/RefreshCacheButton';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,7 +20,7 @@ export default function MtgCollectionPage() {
         <RefreshCacheButton meta={cacheMeta} />
       </div>
 
-      <CollectionView items={items} allTags={allTags} />
+      <CollectionView game="mtg" items={items} allTags={allTags} binders={getBinders('mtg')} />
     </div>
   );
 }

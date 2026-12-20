@@ -13,48 +13,34 @@ export function getAllTags(): Tag[] {
   return db.prepare(`SELECT id, label FROM tags ORDER BY label ASC`).all() as Tag[];
 }
 
-export function getTagsForCards(cardIds: number[]): Map<number, Tag[]> {
-  if (cardIds.length === 0) return new Map();
+// `table` and `column` are internal constants, never user input.
+function getTagsFor(table: 'card_tags' | 'deck_tags', column: 'card_id' | 'deck_id', ids: number[]): Map<number, Tag[]> {
+  const map = new Map<number, Tag[]>();
+  if (ids.length === 0) return map;
 
-  const placeholders = cardIds.map(() => '?').join(',');
+  const placeholders = ids.map(() => '?').join(',');
   const rows = db
     .prepare(
-      `SELECT ct.card_id, t.id, t.label
-       FROM card_tags ct
-       JOIN tags t ON t.id = ct.tag_id
-       WHERE ct.card_id IN (${placeholders})
+      `SELECT x.${column} AS owner_id, t.id, t.label
+       FROM ${table} x
+       JOIN tags t ON t.id = x.tag_id
+       WHERE x.${column} IN (${placeholders})
        ORDER BY t.label ASC`
     )
-    .all(...cardIds) as Array<{ card_id: number; id: number; label: string }>;
+    .all(...ids) as Array<{ owner_id: number; id: number; label: string }>;
 
-  const map = new Map<number, Tag[]>();
   for (const row of rows) {
-    const list = map.get(row.card_id) ?? [];
+    const list = map.get(row.owner_id) ?? [];
     list.push({ id: row.id, label: row.label });
-    map.set(row.card_id, list);
+    map.set(row.owner_id, list);
   }
   return map;
 }
 
+export function getTagsForCards(cardIds: number[]): Map<number, Tag[]> {
+  return getTagsFor('card_tags', 'card_id', cardIds);
+}
+
 export function getTagsForDecks(deckIds: number[]): Map<number, Tag[]> {
-  if (deckIds.length === 0) return new Map();
-
-  const placeholders = deckIds.map(() => '?').join(',');
-  const rows = db
-    .prepare(
-      `SELECT dt.deck_id, t.id, t.label
-       FROM deck_tags dt
-       JOIN tags t ON t.id = dt.tag_id
-       WHERE dt.deck_id IN (${placeholders})
-       ORDER BY t.label ASC`
-    )
-    .all(...deckIds) as Array<{ deck_id: number; id: number; label: string }>;
-
-  const map = new Map<number, Tag[]>();
-  for (const row of rows) {
-    const list = map.get(row.deck_id) ?? [];
-    list.push({ id: row.id, label: row.label });
-    map.set(row.deck_id, list);
-  }
-  return map;
+  return getTagsFor('deck_tags', 'deck_id', deckIds);
 }

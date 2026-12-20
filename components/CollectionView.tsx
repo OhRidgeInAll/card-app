@@ -1,14 +1,19 @@
 'use client';
 
 import { useDeferredValue, useMemo, useState } from 'react';
-import type { CollectionListItem } from '@/types/card';
+import type { Binder, CollectionListItem, Game } from '@/types/card';
+import { groupByTag, sortColumnNames } from '@/lib/group-by-tag';
+import BinderBar from './BinderBar';
+import BinderEditor from './BinderEditor';
 import QuantityControls from './QuantityControls';
 import PrintPicker from './PrintPicker';
 import TagEditor from './TagEditor';
 
 interface Props {
+  game: Game;
   items: CollectionListItem[];
   allTags: string[];
+  binders: Binder[];
 }
 
 type SortKey = 'name' | 'set' | 'condition' | 'quantity';
@@ -18,20 +23,12 @@ type PageSize = number | 'all';
 const PAGE_SIZE_OPTIONS: PageSize[] = [25, 50, 100, 250, 'all'];
 const DEFAULT_PAGE_SIZE: PageSize = 50;
 
-// A single tag - or "Untagged", which catches everything until you've tagged
-// anything - can hold the whole collection, and a thousand <li>s in one column
-// is exactly what the table's pagination exists to avoid. Columns get the same
-// treatment, with an explicit "+N more" rather than silently truncating.
 const BOARD_COLUMN_LIMIT = 100;
-
-const UNTAGGED = 'Untagged';
 
 function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? '' : 's'}`;
 }
 
-// The print picker overrides a card's default set and image for the copies in
-// this row, so display and sorting both have to prefer it.
 function displaySet(item: CollectionListItem): string | null {
   return item.printing_set_code ?? item.set_code;
 }
@@ -40,29 +37,6 @@ function displayImage(item: CollectionListItem): string | null {
   return item.printing_image_url ?? item.image_url;
 }
 
-function groupByTag(items: CollectionListItem[]): Map<string, CollectionListItem[]> {
-  const columns = new Map<string, CollectionListItem[]>();
-  for (const item of items) {
-    const labels = item.tags.length > 0 ? item.tags.map((t) => t.label) : [UNTAGGED];
-    for (const label of labels) {
-      const list = columns.get(label) ?? [];
-      list.push(item);
-      columns.set(label, list);
-    }
-  }
-  return columns;
-}
-
-function sortColumnNames(names: string[]): string[] {
-  return names.sort((a, b) => {
-    if (a === UNTAGGED) return 1;
-    if (b === UNTAGGED) return -1;
-    return a.localeCompare(b);
-  });
-}
-
-// A missing set code is "unknown", not "sorts before AER", so those rows go
-// last in both directions.
 function compareNullableText(a: string | null, b: string | null): number {
   if (!a && !b) return 0;
   if (!a) return 1;
@@ -83,31 +57,33 @@ function compare(a: CollectionListItem, b: CollectionListItem, key: SortKey): nu
   }
 }
 
-export default function CollectionView({ items, allTags }: Props) {
+export default function CollectionView({ game, items, allTags, binders }: Props) {
   const [view, setView] = useState<'table' | 'board'>('table');
   const [query, setQuery] = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('name');
   const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
   const [pageSize, setPageSize] = useState<PageSize>(DEFAULT_PAGE_SIZE);
   const [requestedPage, setRequestedPage] = useState(1);
+  const [binderId, setBinderId] = useState<number | null>(null);
 
-  // Typing stays responsive on a large collection: the input updates on every
-  // keystroke, the much more expensive filtered table re-renders at whatever
-  // rate React can keep up with.
+  // Keeps typing responsive: the input updates immediately, the table catches up.
   const deferredQuery = useDeferredValue(query);
 
-  // One lowercased blob per card to match against, rebuilt only when the
-  // collection itself changes - not on every keystroke.
+  const binderItems = useMemo(
+    () => (binderId === null ? items : items.filter((item) => item.binder_ids.includes(binderId))),
+    [items, binderId]
+  );
+
   const searchable = useMemo(
     () =>
-      items.map((item) => ({
+      binderItems.map((item) => ({
         item,
         haystack: [item.name, displaySet(item), item.condition, ...item.tags.map((t) => t.label)]
           .filter(Boolean)
           .join(' ')
           .toLowerCase(),
       })),
-    [items]
+    [binderItems]
   );
 
   // Space-separated terms are ANDed, so "bolt nm" narrows rather than widens.
@@ -115,7 +91,7 @@ export default function CollectionView({ items, allTags }: Props) {
     const terms = deferredQuery.toLowerCase().split(/\s+/).filter(Boolean);
     const matched =
       terms.length === 0
-        ? items
+        ? binderItems
         : searchable
             .filter((entry) => terms.every((term) => entry.haystack.includes(term)))
             .map((entry) => entry.item);
@@ -123,16 +99,14 @@ export default function CollectionView({ items, allTags }: Props) {
     const direction = sortDirection === 'asc' ? 1 : -1;
     return [...matched].sort((a, b) => {
       const primary = compare(a, b, sortKey) * direction;
-      // Name is the tiebreaker, always ascending, so equal sets or equal
-      // quantities still come out in a stable readable order.
+      // Name is always the ascending tiebreaker.
       return primary !== 0 || sortKey === 'name' ? primary : a.name.localeCompare(b.name);
     });
-  }, [items, searchable, deferredQuery, sortKey, sortDirection]);
+  }, [binderItems, searchable, deferredQuery, sortKey, sortDirection]);
 
   const perPage = pageSize === 'all' ? Math.max(visible.length, 1) : pageSize;
   const totalPages = Math.max(1, Math.ceil(visible.length / perPage));
-  // Clamped rather than reset from an effect, so narrowing the search can never
-  // leave the view pointing past the end of the results.
+  // Clamped so narrowing the results can't leave the page past the end.
   const page = Math.min(requestedPage, totalPages);
   const firstIndex = (page - 1) * perPage;
   const pageItems = visible.slice(firstIndex, firstIndex + perPage);
@@ -157,6 +131,11 @@ export default function CollectionView({ items, allTags }: Props) {
     setRequestedPage(1);
   }
 
+  function selectBinder(id: number | null) {
+    setBinderId(id);
+    setRequestedPage(1);
+  }
+
   if (items.length === 0) {
     return <p className="text-secondary">No cards yet. Add your first one.</p>;
   }
@@ -167,6 +146,8 @@ export default function CollectionView({ items, allTags }: Props) {
 
   return (
     <div>
+      <BinderBar game={game} binders={binders} selectedId={binderId} onSelect={selectBinder} />
+
       <div className="d-flex flex-wrap align-items-center gap-2 mb-3">
         <div className="btn-group btn-group-sm" role="group">
           <button
@@ -212,9 +193,9 @@ export default function CollectionView({ items, allTags }: Props) {
       </div>
 
       <p className="text-secondary small mb-2">
-        {visible.length === items.length
-          ? `${plural(items.length, 'row')}, ${plural(totalCopies, 'card')}`
-          : `${visible.length} of ${plural(items.length, 'row')}, ${plural(totalCopies, 'card')}`}
+        {visible.length === binderItems.length
+          ? `${plural(binderItems.length, 'row')}, ${plural(totalCopies, 'card')}`
+          : `${visible.length} of ${plural(binderItems.length, 'row')}, ${plural(totalCopies, 'card')}`}
         {view === 'table' && visible.length > pageItems.length
           ? ` — showing ${firstIndex + 1}–${firstIndex + pageItems.length}`
           : ''}
@@ -258,6 +239,7 @@ export default function CollectionView({ items, allTags }: Props) {
                     onSort={sortBy}
                   />
                   <th>Tags</th>
+                  <th>Binders</th>
                 </tr>
               </thead>
               <tbody>
@@ -293,6 +275,9 @@ export default function CollectionView({ items, allTags }: Props) {
                       </td>
                       <td style={{ minWidth: 180 }}>
                         <TagEditor kind="card" entityId={item.card_id} tags={item.tags} allTags={allTags} />
+                      </td>
+                      <td style={{ minWidth: 180 }}>
+                        <BinderEditor itemId={item.id} binders={binders} memberIds={item.binder_ids} />
                       </td>
                     </tr>
                   );

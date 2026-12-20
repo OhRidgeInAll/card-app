@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { parseId } from '@/lib/api';
 import { findOrCreateTag } from '@/lib/tags';
 
 interface RouteParams {
@@ -7,9 +8,8 @@ interface RouteParams {
 }
 
 export async function POST(request: NextRequest, { params }: RouteParams) {
-  const { cardId: cardIdParam } = await params;
-  const cardId = Number(cardIdParam);
-  if (!Number.isFinite(cardId)) {
+  const cardId = parseId((await params).cardId);
+  if (cardId === null) {
     return NextResponse.json({ error: 'Invalid card id' }, { status: 400 });
   }
 

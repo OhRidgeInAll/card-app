@@ -1,16 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { upsertCard } from '@/lib/cards';
-import { ensureLocalYgoImage } from '@/lib/ygoprodeck-cache';
+import { parseId } from '@/lib/api';
+import { resolveImageUrl, upsertCard } from '@/lib/cards';
 
 interface RouteParams {
   params: Promise<{ id: string }>;
 }
 
 export async function POST(request: NextRequest, { params }: RouteParams) {
-  const { id: idParam } = await params;
-  const deckId = Number(idParam);
-  if (!Number.isFinite(deckId)) {
+  const deckId = parseId((await params).id);
+  if (deckId === null) {
     return NextResponse.json({ error: 'Invalid deck id' }, { status: 400 });
   }
 
@@ -23,10 +22,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
   const qty = Number.isFinite(quantity) && quantity > 0 ? Math.floor(quantity) : 1;
 
-  // Yugioh images must be re-hosted locally rather than hotlinked long-term
-  // (YGOPRODeck's terms) - resolve this before the transaction since
-  // db.transaction() callbacks must be synchronous.
-  const resolvedImageUrl = game === 'yugioh' ? (await ensureLocalYgoImage(external_id, image_url)) ?? image_url : image_url;
+  const resolvedImageUrl = await resolveImageUrl(game, external_id, image_url);
 
   const upsertDeckCard = db.prepare(
     `INSERT INTO deck_cards (deck_id, card_id, quantity_needed)

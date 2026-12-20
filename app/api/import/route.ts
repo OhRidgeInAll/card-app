@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { upsertCard } from '@/lib/cards';
+import { resolveImageUrl, upsertCard } from '@/lib/cards';
 import { parseBulkList } from '@/lib/bulk-import';
-import { sleep, SCRYFALL_REQUEST_DELAY_MS, resolveExactPrinting, type ScryfallResolvedCard } from '@/lib/scryfall';
+import { sleep } from '@/lib/http';
+import { SCRYFALL_REQUEST_DELAY_MS, resolveExactPrinting, type ScryfallResolvedCard } from '@/lib/scryfall';
 import { cacheResolveByName } from '@/lib/scryfall-cache';
 import { YGOPRODECK_REQUEST_DELAY_MS } from '@/lib/ygoprodeck';
-import { ygoResolveByName, ensureLocalYgoImage } from '@/lib/ygoprodeck-cache';
+import { ygoResolveByName } from '@/lib/ygoprodeck-cache';
 import type { Game } from '@/types/card';
 
 type Destination = 'collection' | 'deck' | 'both';
@@ -80,8 +81,7 @@ export async function POST(request: NextRequest) {
 
   const requestDelayMs = resolvedGame === 'yugioh' ? YGOPRODECK_REQUEST_DELAY_MS : SCRYFALL_REQUEST_DELAY_MS;
 
-  // Sequential on purpose - a precon-sized list is 60-100 lines, and hitting
-  // a live fuzzy-name endpoint that many times at once isn't polite.
+  // Sequential on purpose: don't hit a live endpoint 60-100 times at once.
   for (const entry of entries) {
     const outcome = resolvedGame === 'yugioh' ? await ygoResolveByName(entry.name) : await cacheResolveByName(entry.name);
 
@@ -92,8 +92,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (outcome.status === 'error') {
-      // I'm so used to small little prototype projects I forgot my courtesy to Scryfall. Let's not hammer their API if we can avoid it.
-      // We were being rate limited but initially were interpreting the error as a "not found" and retrying immediately.
+      // Kept separate from not_found so rate-limited lines can be retried by the user.
       failed.push(entry.raw);
       if (outcome.source === 'live') await sleep(requestDelayMs);
       continue;
@@ -101,12 +100,7 @@ export async function POST(request: NextRequest) {
 
     const resolved = outcome.card;
 
-    // Yugioh images must be re-hosted locally rather than hotlinked long-term
-    // (YGOPRODeck's terms) - resolve this before upsertCard, which is fine
-    // here since (unlike the collection/deck-cards routes) this loop doesn't
-    // wrap upsertCard in a db.transaction().
-    const imageUrl =
-      resolvedGame === 'yugioh' ? (await ensureLocalYgoImage(resolved.external_id, resolved.image_url)) ?? resolved.image_url : resolved.image_url;
+    const imageUrl = await resolveImageUrl(resolvedGame, resolved.external_id, resolved.image_url);
 
     const cardId = upsertCard(db, {
       game: resolvedGame,
@@ -117,10 +111,9 @@ export async function POST(request: NextRequest) {
       attributes: resolved.attributes,
     });
 
-    // A line naming an exact printing (e.g. "(M10) 146") gets that printing
-    // looked up live and recorded on the collection row - purely additional
-    // metadata, never changes cardId/deck-matching above. Always a live call
-    // (no local cache of every printing), so it's always followed by a sleep.
+    // A line naming an exact printing (e.g. "(M10) 146") is looked up live and
+    // recorded on the collection row; it never affects deck matching.
+    // Always live (printings aren't cached), hence the sleep.
     let printing: ScryfallResolvedCard | null = null;
     if (resolvedGame === 'mtg' && entry.set_code && entry.collector_number) {
       const printingOutcome = await resolveExactPrinting(entry.set_code, entry.collector_number);

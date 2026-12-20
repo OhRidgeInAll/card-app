@@ -1,4 +1,4 @@
-import AddCards from '@/app/AddCards';
+import AddCards from '@/components/AddCards';
 
 interface Props {
   params: Promise<{ id: string }>;

@@ -17,12 +17,9 @@ interface ColumnDef {
 }
 
 /**
- * `CREATE TABLE IF NOT EXISTS` (what schema.sql relies on everywhere) is a
- * no-op against a table that already exists, so it never retrofits new
- * columns onto an existing database file. This adds any columns missing
- * from `table` - safe to call on every boot. SQLite has no `ADD COLUMN IF
- * NOT EXISTS`, so each ALTER is wrapped to swallow only a "duplicate column
- * name" error, in case two processes ever race to add the same column.
+ * `CREATE TABLE IF NOT EXISTS` never adds columns to an existing table, so this
+ * adds any that are missing. Safe on every boot; a "duplicate column name" error
+ * (two processes racing) is ignored since SQLite has no ADD COLUMN IF NOT EXISTS.
  */
 function ensureColumns(connection: Database.Database, table: string, columns: ColumnDef[]): void {
   const existing = new Set((connection.pragma(`table_info(${table})`) as { name: string }[]).map((c) => c.name));
@@ -62,9 +59,7 @@ function createConnection(): Database.Database {
   return connection;
 }
 
-// Next.js reloads route modules on every request in dev mode. Without this,
-// that would open a fresh SQLite file handle each time. Stashing it on the
-// global object keeps one connection alive across reloads.
+// Next.js reloads modules per request in dev; keep one connection on the global.
 export const db = global.__cardDb ?? createConnection();
 
 if (process.env.NODE_ENV !== 'production') {

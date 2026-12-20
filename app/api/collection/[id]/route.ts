@@ -1,14 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { parseId } from '@/lib/api';
 
 interface RouteParams {
   params: Promise<{ id: string }>;
 }
 
 export async function PATCH(request: NextRequest, { params }: RouteParams) {
-  const { id: idParam } = await params;
-  const id = Number(idParam);
-  if (!Number.isFinite(id)) {
+  const id = parseId((await params).id);
+  if (id === null) {
     return NextResponse.json({ error: 'Invalid collection item id' }, { status: 400 });
   }
 
@@ -63,9 +63,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 
     const newQuantity = item.quantity_owned + delta;
 
-    // Hitting zero (or going negative) removes the row rather than storing a
-    // 0-quantity line - an item you don't own any copies of isn't "in" your
-    // collection.
+    // Zero copies means the row is removed, not stored.
     if (newQuantity <= 0) {
       deleteItem.run(id);
       return { status: 'deleted' as const };
@@ -85,9 +83,8 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 }
 
 export async function DELETE(_request: NextRequest, { params }: RouteParams) {
-  const { id: idParam } = await params;
-  const id = Number(idParam);
-  if (!Number.isFinite(id)) {
+  const id = parseId((await params).id);
+  if (id === null) {
     return NextResponse.json({ error: 'Invalid collection item id' }, { status: 400 });
   }
 

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import './globals.css';
+import '../styles/themes.css';
 
 export const metadata: Metadata = {
   title: 'Card collection',

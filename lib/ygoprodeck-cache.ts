@@ -1,8 +1,9 @@
 import fs from 'fs';
 import path from 'path';
 import { db } from './db';
-import { normalizeYgoCard, searchCards, resolveCardByName, USER_AGENT, type YgoResolvedCard } from './ygoprodeck';
-import { normalizeCardName, levenshtein } from './card-name-matching';
+import { normalizeYgoCard, searchCards, resolveCardByName, type YgoResolvedCard } from './ygoprodeck';
+import { USER_AGENT } from './http';
+import { normalizeCardName, closestMatch } from './card-name-matching';
 
 export interface YgoCacheMeta {
   last_refreshed_at: string | null;
@@ -55,7 +56,7 @@ export function getYgoCacheMeta(): YgoCacheMeta | null {
   return (db.prepare(`SELECT * FROM ygoprodeck_cache_meta WHERE id = 1`).get() as YgoCacheMeta | undefined) ?? null;
 }
 
-/** Typeahead search: cache-first, live only as a bootstrap fallback before the cache has ever been populated. */
+/** Typeahead search; falls back to the live API only until the cache has been populated once. */
 export async function ygoCacheSearch(query: string): Promise<YgoResolvedCard[]> {
   if (!cacheHasData()) {
     return searchCards(query);
@@ -92,9 +93,8 @@ function upsertCacheRow(card: YgoResolvedCard): void {
 }
 
 /**
- * Bulk-import resolution: exact match, then local fuzzy match, against the
- * cache - only falls through to the live endpoint (and writes the result
- * back into the cache) when the local cache has nothing close enough.
+ * Bulk-import resolution: exact, then fuzzy, match against the cache. Only when
+ * nothing is close enough does it hit the live endpoint and write the result back.
  */
 export async function ygoResolveByName(name: string): Promise<YgoCacheResolveOutcome> {
   const normalized = normalizeCardName(name);
@@ -113,18 +113,9 @@ export async function ygoResolveByName(name: string): Promise<YgoCacheResolveOut
       .prepare(`SELECT * FROM ygoprodeck_cache WHERE normalized_name LIKE ? || '%' LIMIT 200`)
       .all(prefix) as YgoCacheRow[];
 
-    const threshold = normalized.length <= 6 ? 1 : 2;
-    let best: { row: YgoCacheRow; distance: number } | null = null;
-
-    for (const candidate of candidates) {
-      const distance = levenshtein(normalized, candidate.normalized_name);
-      if (distance <= threshold && (!best || distance < best.distance)) {
-        best = { row: candidate, distance };
-      }
-    }
-
+    const best = closestMatch(normalized, candidates);
     if (best) {
-      return { status: 'found', card: rowToCard(best.row), source: 'cache' };
+      return { status: 'found', card: rowToCard(best), source: 'cache' };
     }
   }
 
@@ -138,7 +129,7 @@ export async function ygoResolveByName(name: string): Promise<YgoCacheResolveOut
   return { ...outcome, source: 'live' };
 }
 
-/** Downloads and loads YGOPRODeck's full card database into ygoprodeck_cache. */
+/** Replaces ygoprodeck_cache with YGOPRODeck's full card database. */
 export async function refreshYgoCache(): Promise<YgoRefreshResult> {
   try {
     const res = await fetch(BASE_URL, { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' } });
@@ -190,8 +181,7 @@ export async function refreshYgoCache(): Promise<YgoRefreshResult> {
            error_message = NULL`
       ).run({
         last_refreshed_at: now,
-        // YGOPRODeck has no dataset-level manifest timestamp like Scryfall's
-        // bulk-data entries do - just record when we pulled it.
+        // YGOPRODeck has no dataset-level timestamp.
         source_updated_at: now,
         rows_loaded: toInsert.length,
         row_errors: rowErrors,
@@ -207,8 +197,7 @@ export async function refreshYgoCache(): Promise<YgoRefreshResult> {
       last_refreshed_at: now,
     };
   } catch (err) {
-    // Any failure above never touches ygoprodeck_cache - only this meta row
-    // records it, so the previous good cache and its stats stay intact.
+    // Only the meta row records the failure; the previous good cache stays intact.
     const message = err instanceof Error ? err.message : 'Unknown error';
     db.prepare(
       `INSERT INTO ygoprodeck_cache_meta (id, status, error_message) VALUES (1, 'error', @message)
@@ -221,11 +210,9 @@ export async function refreshYgoCache(): Promise<YgoRefreshResult> {
 const YGO_IMAGE_DIR = path.join(process.cwd(), 'public', 'ygo-images');
 
 /**
- * Downloads and locally re-hosts a Yugioh card's image the first time it's
- * actually added to the collection or a deck - YGOPRODeck's terms prohibit
- * continually hotlinking their CDN, unlike Scryfall. Returns null (never
- * throws) on a failed download so a hiccup here never blocks adding the card;
- * callers should fall back to the original remote URL in that case.
+ * Re-hosts a Yugioh card image locally on first use (YGOPRODeck's terms forbid
+ * hotlinking their CDN). Returns null instead of throwing on a failed download,
+ * so callers can fall back to the remote URL.
  */
 export async function ensureLocalYgoImage(externalId: string, remoteImageUrl: string | null): Promise<string | null> {
   if (!remoteImageUrl) return null;

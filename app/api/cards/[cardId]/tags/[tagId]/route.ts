@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { parseId } from '@/lib/api';
 
 interface RouteParams {
   params: Promise<{ cardId: string; tagId: string }>;
@@ -7,9 +8,9 @@ interface RouteParams {
 
 export async function DELETE(_request: NextRequest, { params }: RouteParams) {
   const { cardId: cardIdParam, tagId: tagIdParam } = await params;
-  const cardId = Number(cardIdParam);
-  const tagId = Number(tagIdParam);
-  if (!Number.isFinite(cardId) || !Number.isFinite(tagId)) {
+  const cardId = parseId(cardIdParam);
+  const tagId = parseId(tagIdParam);
+  if (cardId === null || tagId === null) {
     return NextResponse.json({ error: 'Invalid card or tag id' }, { status: 400 });
   }
 

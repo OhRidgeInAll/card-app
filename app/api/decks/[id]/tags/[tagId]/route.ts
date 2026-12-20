@@ -1,15 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { parseId } from '@/lib/api';
 
 interface RouteParams {
   params: Promise<{ id: string; tagId: string }>;
 }
 
 export async function DELETE(_request: NextRequest, { params }: RouteParams) {
-  const { id: idParam, tagId: tagIdParam } = await params;
-  const deckId = Number(idParam);
-  const tagId = Number(tagIdParam);
-  if (!Number.isFinite(deckId) || !Number.isFinite(tagId)) {
+  const { id, tagId: tagIdParam } = await params;
+  const deckId = parseId(id);
+  const tagId = parseId(tagIdParam);
+  if (deckId === null || tagId === null) {
     return NextResponse.json({ error: 'Invalid deck or tag id' }, { status: 400 });
   }
 

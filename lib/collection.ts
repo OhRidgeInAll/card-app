@@ -1,15 +1,9 @@
 import { db } from './db';
+import { getBinderIdsForItems } from './binders';
 import { getTagsForCards } from './tags';
 import type { CollectionListItem, CollectionListRow, Game } from '@/types/card';
 
-/**
- * Every card of one game in the collection, name-sorted, with tags attached.
- *
- * Shared by the MTG and Yugioh collection pages, which previously each
- * carried their own copy of this query. 
- * 
- * Dropping `printing_attributes` alone roughly halves it.
- */
+/** Every collection row of one game, name-sorted, with tags and binder ids attached. */
 export function getCollection(game: Game): CollectionListItem[] {
   const rows = db
     .prepare(
@@ -24,5 +18,11 @@ export function getCollection(game: Game): CollectionListItem[] {
     .all(game) as CollectionListRow[];
 
   const tagsByCard = getTagsForCards(rows.map((row) => row.card_id));
-  return rows.map((row) => ({ ...row, tags: tagsByCard.get(row.card_id) ?? [] }));
+  const bindersByItem = getBinderIdsForItems(rows.map((row) => row.id));
+
+  return rows.map((row) => ({
+    ...row,
+    tags: tagsByCard.get(row.card_id) ?? [],
+    binder_ids: bindersByItem.get(row.id) ?? [],
+  }));
 }

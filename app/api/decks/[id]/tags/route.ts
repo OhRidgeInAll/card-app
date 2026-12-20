@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { parseId } from '@/lib/api';
 import { findOrCreateTag } from '@/lib/tags';
 
 interface RouteParams {
@@ -7,9 +8,8 @@ interface RouteParams {
 }
 
 export async function POST(request: NextRequest, { params }: RouteParams) {
-  const { id: idParam } = await params;
-  const deckId = Number(idParam);
-  if (!Number.isFinite(deckId)) {
+  const deckId = parseId((await params).id);
+  if (deckId === null) {
     return NextResponse.json({ error: 'Invalid deck id' }, { status: 400 });
   }
 

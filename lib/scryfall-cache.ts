@@ -1,7 +1,8 @@
 import zlib from 'zlib';
 import { db } from './db';
-import { normalizeScryfallCard, searchCards, resolveCardByName, USER_AGENT, type ScryfallResolvedCard } from './scryfall';
-import { normalizeCardName, levenshtein } from './card-name-matching';
+import { normalizeScryfallCard, searchCards, resolveCardByName, type ScryfallResolvedCard } from './scryfall';
+import { USER_AGENT } from './http';
+import { normalizeCardName, closestMatch } from './card-name-matching';
 
 export interface CacheMeta {
   last_refreshed_at: string | null;
@@ -53,7 +54,7 @@ export function getCacheMeta(): CacheMeta | null {
   return (db.prepare(`SELECT * FROM scryfall_cache_meta WHERE id = 1`).get() as CacheMeta | undefined) ?? null;
 }
 
-/** Typeahead search: cache-first, live only as a bootstrap fallback before the cache has ever been populated. */
+/** Typeahead search; falls back to the live API only until the cache has been populated once. */
 export async function cacheSearch(query: string): Promise<ScryfallResolvedCard[]> {
   if (!cacheHasData()) {
     return searchCards(query);
@@ -92,9 +93,8 @@ function upsertCacheRow(card: ScryfallResolvedCard, oracleId: string | null): vo
 }
 
 /**
- * Bulk-import resolution: exact match, then local fuzzy match, against the
- * cache - only falls through to the live fuzzy-name endpoint (and writes the
- * result back into the cache) when the local cache has nothing close enough.
+ * Bulk-import resolution: exact, then fuzzy, match against the cache. Only when
+ * nothing is close enough does it hit the live endpoint and write the result back.
  */
 export async function cacheResolveByName(name: string): Promise<CacheResolveOutcome> {
   const normalized = normalizeCardName(name);
@@ -113,27 +113,16 @@ export async function cacheResolveByName(name: string): Promise<CacheResolveOutc
       .prepare(`SELECT * FROM scryfall_cache WHERE normalized_name LIKE ? || '%' LIMIT 200`)
       .all(prefix) as CacheRow[];
 
-    const threshold = normalized.length <= 6 ? 1 : 2;
-    let best: { row: CacheRow; distance: number } | null = null;
-
-    for (const candidate of candidates) {
-      const distance = levenshtein(normalized, candidate.normalized_name);
-      if (distance <= threshold && (!best || distance < best.distance)) {
-        best = { row: candidate, distance };
-      }
-    }
-
+    const best = closestMatch(normalized, candidates);
     if (best) {
-      return { status: 'found', card: rowToCard(best.row), source: 'cache' };
+      return { status: 'found', card: rowToCard(best), source: 'cache' };
     }
   }
 
   const outcome = await resolveCardByName(name);
 
   if (outcome.status === 'found') {
-    // ScryfallResolvedCard doesn't carry oracle_id (normalizeScryfallCard()
-    // doesn't extract it) - fine here since nothing queries scryfall_cache
-    // by oracle_id; the next full refresh backfills it for this row anyway.
+    // oracle_id isn't on ScryfallResolvedCard; the next full refresh backfills it.
     upsertCacheRow(outcome.card, null);
     return { status: 'found', card: outcome.card, source: 'live' };
   }
@@ -149,7 +138,7 @@ interface BulkDataEntry {
 
 const GZIP_MAGIC = Buffer.from([0x1f, 0x8b]);
 
-/** Downloads and loads Scryfall's Oracle Cards bulk-data file into scryfall_cache. */
+/** Replaces scryfall_cache with Scryfall's Oracle Cards bulk-data file. */
 export async function refreshScryfallCache(): Promise<RefreshResult> {
   try {
     const manifestRes = await fetch('https://api.scryfall.com/bulk-data', {
@@ -174,8 +163,7 @@ export async function refreshScryfallCache(): Promise<RefreshResult> {
     }
 
     const rawBuffer = Buffer.from(await fileRes.arrayBuffer());
-    // Detect gzip by magic bytes rather than assuming fetch did or didn't
-    // already decompress it - more robust than guessing either way.
+    // Sniff gzip magic bytes rather than assuming whether fetch already decompressed.
     const isGzipped = rawBuffer.length >= 2 && rawBuffer.subarray(0, 2).equals(GZIP_MAGIC);
     const text = (isGzipped ? zlib.gunzipSync(rawBuffer) : rawBuffer).toString('utf-8');
 
@@ -242,9 +230,7 @@ export async function refreshScryfallCache(): Promise<RefreshResult> {
       last_refreshed_at: now,
     };
   } catch (err) {
-    // Any failure above (network, parsing, or the write transaction itself)
-    // never touches scryfall_cache - only this meta row records the failure,
-    // so the previous good cache and its stats stay intact and visible.
+    // Only the meta row records the failure; the previous good cache stays intact.
     const message = err instanceof Error ? err.message : 'Unknown error';
     db.prepare(
       `INSERT INTO scryfall_cache_meta (id, status, error_message) VALUES (1, 'error', @message)

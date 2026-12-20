@@ -1,58 +1,93 @@
 # card-app
 
-my personal card collection tracker, built because i've got too many longboxes and nothing that does everything i want in one place.
+A personal card collection, deck, and pricing tracker for Magic: The Gathering,
+Yu-Gi-Oh!, and (soon) Hololive — built with Next.js, SQLite (better-sqlite3), and Bootstrap.
 
-i've played constructed Magic, Yugioh, and Hololive for a long time. scryfall is great for building, archidekt is great for decks and collections, ygoprodeck and duelingbook do their thing... but none of them give me the full picture. so i built my own, and learning the tools along the way was honestly half the point.
+## Features
 
-## what it does
+### Collection
+- Search and add cards from Scryfall (MTG) or YGOPRODeck (Yu-Gi-Oh!).
+- +/- quantity controls, split by condition (e.g. "3 NM + 1 LP").
+- One search box matches name, set code, condition, and tags — `bolt nm` means *both*.
+- Sort any column (name is the tiebreaker); table or tag-grouped board view; paging.
 
-**collection**
-- search Magic and Yugioh via Scryfall / YGOProDeck and add cards to your collection
-- manage quantities with simple +/- buttons
-- one search box matches name, set code, condition, and tags all at once: `bolt nm` means *both*, not *either*
-- sort by any column; name is always the tiebreaker
-- pages 50 rows at a time (25/100/250/all available)
+### Decks
+- Build decks with the same search.
+- Each deck shows what you need vs. what you own vs. what's *actually available* —
+  copies claimed by another deck don't double-count.
 
-**decks**
-- build decks with the same search as the collection
-- each deck shows what you need vs. what you own vs. what's *actually available* — copies already claimed by another deck don't count
-- the deck created first wins ties, so your only copy can't show up in two decks at once
+### Shopping list (compare)
+- Paste a decklist at `/mtg/compare` or `/yugioh/compare` and compare it against your
+  collection to price out the copies you'd need to buy. Read-only — nothing is saved.
+- MTG prices come from Scryfall/TCGplayer; Yu-Gi-Oh! prices come from YGOPRODeck
+  (unavailable for many cards, shown as "—").
 
-**bulk import** (`/import`)
-- paste a decklist — `4x Lightning Bolt`, `4 Lightning Bolt (M10) 146`, and `4, Lightning Bolt` all parse the same
-- send it to your collection, a deck, or both at once (the "i just bought a precon" case)
-- cards resolve one at a time against Scryfall with retry/backoff, so a 75-100 card list takes ~15-25s, not instant
+### Bulk import
+- Paste a decklist (`4x Lightning Bolt`, `4 Lightning Bolt (M10) 146`, or `4, Lightning Bolt`)
+  into your collection, a deck, or both.
 
-**tags & board view**
-- tag cards and decks with a chip editor that autocompletes from tags you've used
-- table/board toggle groups cards into columns by tag, with an "Untagged" column for the stragglers
+### Life counter
+- A phone-friendly two-player counter at `/life`: +/−1 and +/−5 life, poison and
+  commander-damage tracking, configurable starting life (20/25/30/40/8000), flip, and reset.
 
-everything lives in a local SQLite file at `data/collection.db` we can back it up by copying that one file.
+### Tags & binders
+- Tag cards and decks; group the board view by tag.
+- Binders are named subgroups of a collection ("Pauper", "Secret Lairs"); a card can be in several.
 
-## setup
+Everything lives in one local SQLite file at `data/collection.db` — back it up by copying that file.
 
-1. install Node.js 18+
-2. from this folder:
+## Project layout
+
+```
+app/           Next.js App Router routes (pages + API routes)
+components/    Shared React components
+lib/           Server logic (db, per-game resolution, caching, pricing)
+styles/        Global theming (per-game palettes)
+db/schema.sql  SQLite schema
+types/         Shared TypeScript types
+```
+
+## Setup (development)
+
+1. Install Node.js 20+.
+2. From this folder:
    ```bash
    npm install
    npm run dev
    ```
-3. open http://localhost:3000
+3. Open http://localhost:3000
 
-## on your phone
+## Self-hosting
 
-1. find your PC's LAN IP (`ipconfig` on Windows, look for "IPv4 Address")
-2. build and run:
-   ```bash
-   npm run build
-   npm run start
-   ```
-3. open port 3000 on that IP from your phone
+The database is a single SQLite file, so the intended deployment target is a machine
+with a persistent disk (VPS, home server, NAS) rather than a serverless platform.
 
-## what's next
+### With Docker (recommended)
 
-- Hololive TCG support
-- TCGplayer pricing (Scryfall already sends it, just not shown yet)
-- deleting a deck from the UI (the API route exists, the button doesn't)
+```bash
+docker compose up -d --build
+```
 
-built with Next.js + SQLite (better-sqlite3) + Bootstrap. not really meant for public use, but who knows.
+The `card-data` volume keeps `data/collection.db` across image rebuilds. Open http://localhost:3000.
+
+### Without Docker
+
+```bash
+npm run build
+npm run start
+```
+
+`next start` binds `0.0.0.0`, so other devices on your LAN can reach it.
+
+## On your phone
+
+1. Start the server (Docker or `npm run start`).
+2. Find your machine's LAN IP (`ipconfig` on Windows — look for "IPv4 Address").
+3. Open `http://<your-ip>:3000` from the phone, including `/life` for the life counter.
+
+## Notes
+
+- MTG/Yu-Gi-Oh! card data is mirrored locally from Scryfall/YGOPRODeck; use the
+  "Refresh card database" buttons on the collection pages to rebuild the mirror.
+- Yu-Gi-Oh! card art is re-hosted under `public/ygo-images/` (per YGOPRODeck's terms)
+  and is never committed.

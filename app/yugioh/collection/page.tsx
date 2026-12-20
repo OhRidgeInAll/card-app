@@ -1,8 +1,9 @@
+import { getBinders } from '@/lib/binders';
 import { getCollection } from '@/lib/collection';
 import { getAllTags } from '@/lib/tags';
 import { getYgoCacheMeta } from '@/lib/ygoprodeck-cache';
-import CollectionView from '@/app/CollectionView';
-import RefreshYgoCacheButton from '@/app/RefreshYgoCacheButton';
+import CollectionView from '@/components/CollectionView';
+import RefreshYgoCacheButton from '@/components/RefreshYgoCacheButton';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,7 +20,7 @@ export default function YugiohCollectionPage() {
         <RefreshYgoCacheButton meta={ygoCacheMeta} />
       </div>
 
-      <CollectionView items={items} allTags={allTags} />
+      <CollectionView game="yugioh" items={items} allTags={allTags} binders={getBinders('yugioh')} />
     </div>
   );
 }

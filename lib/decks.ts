@@ -24,14 +24,9 @@ interface DeckCardRow {
 }
 
 /**
- * For every card in a deck, works out how many copies it can actually claim
- * from the collection.
- *
- * Rule: when two decks want the same card and there aren't enough physical
- * copies for both, the deck that was created first gets priority. So a
- * card's "available for this deck" figure is its total owned quantity minus
- * whatever earlier decks (lower id) already claim - never a stored value,
- * always recomputed here so it can't drift out of sync.
+ * For each card in a deck, how many copies it can claim from the collection.
+ * Earlier decks (lower id) win ties: available = total owned minus what earlier
+ * decks need. Always computed here, never stored.
  */
 export function getDeckCardsWithAllocation(deckId: number): DeckCardAllocation[] {
   const rows = db

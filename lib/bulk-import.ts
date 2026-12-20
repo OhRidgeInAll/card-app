@@ -6,35 +6,24 @@ export interface ParsedBulkLine {
   collector_number?: string;
 }
 
-// Lines that are section labels, not cards - common in exports from
-// MTGGoldfish, Moxfield, Archidekt, YGOPRODeck's own deck builder, etc.
+// Section labels found in deck exports; not cards.
 const SECTION_HEADERS = new Set([
   'deck', 'sideboard', 'commander', 'companion', 'maybeboard', // MTG
   'main deck', 'extra deck', 'side deck', // Yugioh
 ]);
 
-// Scryfall collector numbers are not always plain digits: they carry letter
-// suffixes ("206p"), star variants ("217★"), and a source-set prefix on The
-// List and promo sets ("DST-40", "2024-5"). Matching only \d here left that
-// text stuck on the card name, which then failed to resolve. "*" is allowed
-// as the typable stand-in for ★ - normalizeCollectorNumber in lib/scryfall.ts
-// swaps it back at lookup time.
+// Collector numbers aren't always digits: "206p", "217★", "DST-40", "2024-5".
+// "*" is accepted for ★ (see normalizeCollectorNumber in lib/scryfall.ts).
 const COLLECTOR_NUMBER = String.raw`[\w★*-]*`;
 const PRINTING_SUFFIX = new RegExp(String.raw`\s*[([]([^)\]]*)[)\]]\s*(${COLLECTOR_NUMBER})\s*$`);
 const PRINTING_SUFFIX_STRIP = new RegExp(String.raw`\s*[([][^)\]]*[)\]]\s*${COLLECTOR_NUMBER}\s*$`);
 
 /**
- * Turns pasted decklist text into a list of { quantity, name } entries.
- * Accepts, per line:
- *   "4x Lightning Bolt"
- *   "4 Lightning Bolt"
- *   "4 Lightning Bolt (M10) 146"   - trailing set/collector info is captured
- *                                    as set_code/collector_number (MTG only)
- *   "1 Staff of Nin (PM13) 217*"   - "*" stands in for the ★ on promo variants
- *   "4, Lightning Bolt"            - simple CSV-style
- *   "1 Namor, Atlantean King"      - commas that are part of the card's own
- *                                    name are preserved, not mistaken for CSV
- * Blank lines, comments ("//" or "#"), and section headers are skipped.
+ * Parses pasted decklist text. Per line:
+ *   "4x Lightning Bolt", "4 Lightning Bolt", "4, Lightning Bolt"
+ *   "4 Lightning Bolt (M10) 146"  - set/collector number captured (MTG only)
+ *   "1 Namor, Atlantean King"     - commas inside a name are kept
+ * Blank lines, "//" or "#" comments, and section headers are skipped.
  */
 export function parseBulkList(text: string): ParsedBulkLine[] {
   const lines = text.split(/\r?\n/);
@@ -46,7 +35,7 @@ export function parseBulkList(text: string): ParsedBulkLine[] {
     if (!line || line.startsWith('//') || line.startsWith('#')) continue;
     if (SECTION_HEADERS.has(line.toLowerCase().replace(/:$/, ''))) continue;
 
-    //Somewhat hacky but we only interpret CSV style when Comma follows a number, Let's hope they don't make a card called 1, 2, Shoot!
+    // CSV style is only recognized when the comma directly follows the quantity.
     const csvMatch = line.match(/^(\d+)\s*,\s*(.+)$/);
     if (csvMatch) {
       const qty = parseInt(csvMatch[1], 10);
@@ -63,8 +52,7 @@ export function parseBulkList(text: string): ParsedBulkLine[] {
       const qty = parseInt(match[1], 10);
       const rest = match[2].trim();
 
-      // "(SET) 123" / "[SET] 123" trailing info captured so copy can be looked up (see
-      // resolveExactPrinting in lib/scryfall.ts) card name itself still fuzzymatches, unaffected by this.
+      // Trailing "(SET) 123" / "[SET] 123" feeds resolveExactPrinting; the name still matches on its own.
       const printingMatch = rest.match(PRINTING_SUFFIX);
       const name = rest.replace(PRINTING_SUFFIX_STRIP, '').trim();
       const set_code = printingMatch?.[1]?.trim() || undefined;

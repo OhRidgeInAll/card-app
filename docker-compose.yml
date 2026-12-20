@@ -1,0 +1,12 @@
+services:
+  card-app:
+    build: .
+    ports:
+      - "3000:3000"
+    volumes:
+      # Persistent SQLite database, kept across image rebuilds and restarts.
+      - card-data:/app/data
+    restart: unless-stopped
+
+volumes:
+  card-data:

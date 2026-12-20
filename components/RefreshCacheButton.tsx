@@ -36,11 +36,8 @@ export default function RefreshCacheButton({ meta }: Props) {
     }
   }
 
-  // The last *successful* refresh's stats - preserved in `meta` even after a
-  // later failed attempt, since a failure only ever updates status/error_message.
-  // Rendered below via a plain ISO-date slice, not toLocaleDateString() - that
-  // formats using the server's locale during SSR and the browser's locale
-  // during hydration, which can disagree and throw a hydration mismatch error.
+  // Last successful refresh (meta keeps it through later failures). The date is
+  // an ISO slice, not toLocaleDateString(), to avoid an SSR/client hydration mismatch.
   const lastGoodRefresh = result?.ok
     ? { rows: result.rows_loaded, at: result.last_refreshed_at }
     : meta?.last_refreshed_at

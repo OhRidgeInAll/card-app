@@ -1,4 +1,4 @@
-import AddCards from '@/app/AddCards';
+import AddCards from '@/components/AddCards';
 
 export default function MtgAddPage() {
   return (

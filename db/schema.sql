@@ -1,26 +1,22 @@
--- One row per unique card, per game, sourced once from Scryfall/Neuron/Holoarchive.
--- Game-specific fields (mana cost, ATK/DEF, HP, etc.) live in the `attributes` JSON
--- blob rather than as separate columns, so one table covers all three games.
+-- One row per unique card per game. Game-specific fields (mana cost, ATK/DEF, ...)
+-- live in the `attributes` JSON blob so one table covers every game.
 CREATE TABLE IF NOT EXISTS cards (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   game TEXT NOT NULL,             -- 'mtg' | 'yugioh' | 'hololive'
-  external_id TEXT NOT NULL,      -- id from the source API (Scryfall id, etc.)
+  external_id TEXT NOT NULL,      -- id from the source API
   name TEXT NOT NULL,
   set_code TEXT,
   image_url TEXT,
-  attributes TEXT,                -- JSON string: mana cost, oracle text, prices, etc.
+  attributes TEXT,                -- JSON
   UNIQUE (game, external_id)
 );
 
--- Every collection and deck listing filters by game and orders by name, so
--- this index lets SQLite walk the rows in output order instead of sorting the
--- whole result set on each request.
+-- Collection and deck listings filter by game and order by name.
 CREATE INDEX IF NOT EXISTS idx_cards_game_name ON cards (game, name);
 
--- How many physical copies you own. Split by condition so "3 NM + 1 LP" of the
--- same card are tracked separately. The printing_* columns are an annotation, they
--- record which printing this row's copies are (MTG only, set via
--- bulk import or the print picker)
+-- Copies owned, split by condition ("3 NM + 1 LP" are two rows). The printing_*
+-- columns record which printing those copies are (MTG only; set by bulk import
+-- or the print picker).
 CREATE TABLE IF NOT EXISTS collection_items (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   card_id INTEGER NOT NULL REFERENCES cards (id),
@@ -39,8 +35,8 @@ CREATE TABLE IF NOT EXISTS decks (
   game TEXT NOT NULL
 );
 
--- How many copies a deck *wants*. computes if fulfilled at query time from collection_items so they can
--- never drift out of sync when a card gets pulled into a different deck.
+-- Copies a deck *wants*. Whether they're fulfilled is computed at query time
+-- from collection_items, so it can't drift (see lib/decks.ts).
 CREATE TABLE IF NOT EXISTS deck_cards (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   deck_id INTEGER NOT NULL REFERENCES decks (id),
@@ -66,6 +62,21 @@ CREATE TABLE IF NOT EXISTS deck_tags (
   PRIMARY KEY (deck_id, tag_id)
 );
 
+-- A binder is a named subgroup of a game's collection (e.g. "Pauper", "Secret
+-- Lairs"). A collection row can sit in any number of binders.
+CREATE TABLE IF NOT EXISTS binders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  game TEXT NOT NULL,
+  UNIQUE (game, name)
+);
+
+CREATE TABLE IF NOT EXISTS binder_items (
+  binder_id INTEGER NOT NULL REFERENCES binders (id) ON DELETE CASCADE,
+  collection_item_id INTEGER NOT NULL REFERENCES collection_items (id) ON DELETE CASCADE,
+  PRIMARY KEY (binder_id, collection_item_id)
+);
+
 -- Local mirror of Scryfall's "Oracle Cards" bulk-data file (one row per unique card)
 CREATE TABLE IF NOT EXISTS scryfall_cache (
   id TEXT PRIMARY KEY,             -- Scryfall card id, matches cards.external_id
@@ -80,9 +91,8 @@ CREATE TABLE IF NOT EXISTS scryfall_cache (
 
 CREATE INDEX IF NOT EXISTS idx_scryfall_cache_normalized_name ON scryfall_cache (normalized_name);
 
--- Single-row (id is always 1) record of the last refresh attempt, so the UI
--- can show "last refreshed" and surface failures without losing the
--- previously-good cache - a failed refresh never touches scryfall_cache.
+-- Single-row record of the last refresh attempt. A failed refresh only updates
+-- this row, never the cache itself.
 CREATE TABLE IF NOT EXISTS scryfall_cache_meta (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   last_refreshed_at TEXT,
@@ -93,22 +103,20 @@ CREATE TABLE IF NOT EXISTS scryfall_cache_meta (
   error_message TEXT
 );
 
--- Local mirror of YGOPRODeck's full card database (cardinfo.php with no query
--- params returns every card in one JSON response). See lib/ygoprodeck-cache.ts.
+-- Local mirror of YGOPRODeck's full card database. See lib/ygoprodeck-cache.ts.
 CREATE TABLE IF NOT EXISTS ygoprodeck_cache (
   id TEXT PRIMARY KEY,             -- YGOPRODeck's numeric card id (as text), matches cards.external_id
   name TEXT NOT NULL,
   normalized_name TEXT NOT NULL,
-  set_code TEXT,                   -- first card_sets[] entry only - not a unique identifier, cosmetic
-  image_url TEXT,                  -- remote YGOPRODeck CDN URL; never a local path in this table
+  set_code TEXT,                   -- first card_sets[] entry only; cosmetic, not unique
+  image_url TEXT,                  -- remote CDN URL, never a local path
   attributes TEXT NOT NULL,        -- JSON string, same shape as YgoResolvedCard['attributes']
   updated_at TEXT NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_ygoprodeck_cache_normalized_name ON ygoprodeck_cache (normalized_name);
 
--- Single-row (id is always 1) record of the last refresh attempt, mirrors
--- scryfall_cache_meta's purpose.
+-- Same purpose as scryfall_cache_meta.
 CREATE TABLE IF NOT EXISTS ygoprodeck_cache_meta (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   last_refreshed_at TEXT,

@@ -9,6 +9,12 @@ export interface Tag {
   label: string;
 }
 
+export interface Binder {
+  id: number;
+  name: string;
+  item_count: number;
+}
+
 export interface CollectionRow {
   id: number;
   card_id: number;
@@ -18,19 +24,17 @@ export interface CollectionRow {
   game: Game;
   set_code: string | null;
   image_url: string | null;
-  // Which specific printing this row's copies are (MTG only, set via bulk
-  // import or the print picker)
+  // Which printing this row's copies are (MTG only).
   printing_external_id: string | null;
   printing_set_code: string | null;
   printing_image_url: string | null;
   printing_attributes: string | null;
 }
 
-// What the collection table actually renders. 
-// See lib/collection.ts.
+// What the collection views render; omits the large printing blobs.
 export type CollectionListRow = Omit<CollectionRow, 'printing_external_id' | 'printing_attributes'>;
 
-export type CollectionListItem = CollectionListRow & { tags: Tag[] };
+export type CollectionListItem = CollectionListRow & { tags: Tag[]; binder_ids: number[] };
 
 export interface ScryfallSearchResult {
   external_id: string;
@@ -40,5 +44,5 @@ export interface ScryfallSearchResult {
   attributes: CardAttributes;
 }
 
-// Same shape as ScryfallSearchResult, generic name for non-MTG sources (e.g. YGOPRODeck).
+// Same shape for every game's search source.
 export type CardSearchResult = ScryfallSearchResult;

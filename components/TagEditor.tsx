@@ -2,11 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-
-interface Tag {
-  id: number;
-  label: string;
-}
+import type { Tag } from '@/types/card';
 
 interface Props {
   kind: 'card' | 'deck';

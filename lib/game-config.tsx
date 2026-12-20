@@ -1,13 +1,7 @@
 import type { ReactNode } from 'react';
 import type { CardSearchResult, Game } from '@/types/card';
 
-// Per-game config for the shared search/add/import components. The card
-// shapes are identical across games (the game-specific fields live inside the
-// opaque `attributes` blob), so the only real per-game differences are:
-//   - which search API to hit
-//   - how to render the small subtitle line under a search result
-//   - the bulk-import copy
-// Everything else is shared.
+// Per-game differences for the shared search/add/import components.
 export interface GameConfig {
   searchPath: string;
   subtitle: (card: CardSearchResult) => string;
@@ -48,8 +42,7 @@ export const GAME_CONFIG: Record<Game, GameConfig> = {
     errorSource: 'YGOPRODeck',
   },
   hololive: {
-    // No Hololive search/import yet - placeholder so `Record<Game, GameConfig>`
-    // stays exhaustive; nothing routes here until the API exists.
+    // Placeholder: keeps the Record exhaustive until Hololive has an API.
     searchPath: '/api/hololive/search',
     subtitle: () => '',
     importIntro: null,

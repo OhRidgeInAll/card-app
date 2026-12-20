@@ -1,5 +1,4 @@
-// Letters that don't separate into a base letter + combining accent under
-// NFKD, so the generic strip below wouldn't catch them.
+// Letters NFKD doesn't split into base letter + accent.
 const SPECIAL_LETTERS: Record<string, string> = {
   æ: 'ae',
   œ: 'oe',
@@ -7,12 +6,7 @@ const SPECIAL_LETTERS: Record<string, string> = {
   ß: 'ss',
 };
 
-/**
- * Normalizes a card name for local matching: lowercase, accents stripped,
- * punctuation (including "//" on split/double-faced cards) collapsed to
- * spaces. "Fire // Ice" and "Lim-Dûl's Vault" both normalize predictably
- * without needing to special-case split cards.
- */
+/** Lowercases, strips accents, and collapses punctuation (including "//") to single spaces. */
 export function normalizeCardName(name: string): string {
   let s = name.toLowerCase();
   for (const [special, replacement] of Object.entries(SPECIAL_LETTERS)) {
@@ -23,7 +17,7 @@ export function normalizeCardName(name: string): string {
   return s;
 }
 
-/** Classic edit distance - fine for the short strings and small candidate sets here. */
+/** Edit distance between two strings. */
 export function levenshtein(a: string, b: string): number {
   const rows = a.length + 1;
   const cols = b.length + 1;
@@ -38,4 +32,20 @@ export function levenshtein(a: string, b: string): number {
   }
 
   return dist[rows - 1][cols - 1];
+}
+
+/** The candidate within a small edit distance of `normalized` (closest wins), or null. */
+export function closestMatch<T extends { normalized_name: string }>(normalized: string, candidates: T[]): T | null {
+  const threshold = normalized.length <= 6 ? 1 : 2;
+  let best: T | null = null;
+  let bestDistance = Infinity;
+
+  for (const candidate of candidates) {
+    const distance = levenshtein(normalized, candidate.normalized_name);
+    if (distance <= threshold && distance < bestDistance) {
+      best = candidate;
+      bestDistance = distance;
+    }
+  }
+  return best;
 }

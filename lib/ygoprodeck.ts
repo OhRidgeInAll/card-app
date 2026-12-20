@@ -1,4 +1,5 @@
 import { normalizeCardName } from './card-name-matching';
+import { USER_AGENT } from './http';
 
 export interface YgoResolvedCard {
   external_id: string;
@@ -13,25 +14,19 @@ export type YgoResolveOutcome =
   | { status: 'not_found' }
   | { status: 'error' };
 
-export const USER_AGENT = 'personal-card-collection-app';
-
-// YGOPRODeck's documented limit is 20 requests/second with a 1-hour IP ban
-// on abuse. This gives 10/sec - half the ceiling - as headroom.
+// YGOPRODeck allows 20 requests/second (1-hour IP ban on abuse); this is half that.
 export const YGOPRODECK_REQUEST_DELAY_MS = 100;
 
 const BASE_URL = 'https://db.ygoprodeck.com/api/v7/cardinfo.php';
 
-// A query with zero matches returns HTTP 400 with an error body (confirmed
-// live against both `name=` and `fname=`), not a 404 like Scryfall.
+// A query with zero matches returns HTTP 400, not 404.
 const NOT_FOUND_STATUS = 400;
 
 export function normalizeYgoCard(raw: any): YgoResolvedCard {
   return {
     external_id: String(raw.id),
     name: raw.name,
-    // No single "set_code" exists per-card - one card can appear in many
-    // sets via card_sets[]. First listed set is a cosmetic default, same
-    // spirit as a Scryfall row representing "whichever printing this is."
+    // A card appears in many sets; the first is a cosmetic default.
     set_code: raw.card_sets?.[0]?.set_code ?? '',
     image_url: raw.card_images?.[0]?.image_url ?? null,
     attributes: {
@@ -52,7 +47,6 @@ export function normalizeYgoCard(raw: any): YgoResolvedCard {
   };
 }
 
-/** Live search - substring/fuzzy-ish match against YGOPRODeck's own database. */
 export async function searchCards(query: string): Promise<YgoResolvedCard[]> {
   const url = `${BASE_URL}?fname=${encodeURIComponent(query)}`;
   const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT } });
@@ -67,15 +61,10 @@ export async function searchCards(query: string): Promise<YgoResolvedCard[]> {
 }
 
 /**
- * Resolves one decklist line to a single card. YGOPRODeck has no fuzzy-name
- * endpoint like Scryfall's `?fuzzy=`, so this tries an exact `name=` match
- * first, then falls back to `fname=` (substring search) - but only accepts
- * a fname result if exactly one candidate's normalized name equals the
- * query's, treating it as an exact-match recovery (case/whitespace
- * differences) rather than a "best guess" picker that could silently
- * import the wrong card. Anything looser is left to the local cache's own
- * Levenshtein fuzzy match in lib/ygoprodeck-cache.ts, which runs before
- * this function is ever reached.
+ * Resolves a decklist line to one card. There's no fuzzy endpoint, so this tries
+ * an exact `name=` match, then a `fname=` substring search accepting only a
+ * candidate whose normalized name equals the query's (never a looser guess).
+ * Typo tolerance lives in the local cache (lib/ygoprodeck-cache.ts).
  */
 export async function resolveCardByName(name: string): Promise<YgoResolveOutcome> {
   const exactRes = await fetch(`${BASE_URL}?name=${encodeURIComponent(name)}`, {

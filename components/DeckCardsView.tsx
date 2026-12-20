@@ -3,11 +3,8 @@
 import { useState } from 'react';
 import DeckCardControls from './DeckCardControls';
 import TagEditor from './TagEditor';
-
-interface Tag {
-  id: number;
-  label: string;
-}
+import { groupByTag, sortColumnNames } from '@/lib/group-by-tag';
+import type { Tag } from '@/types/card';
 
 interface DeckCard {
   card_id: number;
@@ -25,27 +22,6 @@ interface Props {
   deckId: number;
   cards: DeckCard[];
   allTags: string[];
-}
-
-function groupByTag(cards: DeckCard[]): Map<string, DeckCard[]> {
-  const columns = new Map<string, DeckCard[]>();
-  for (const card of cards) {
-    const labels = card.tags.length > 0 ? card.tags.map((t) => t.label) : ['Untagged'];
-    for (const label of labels) {
-      const list = columns.get(label) ?? [];
-      list.push(card);
-      columns.set(label, list);
-    }
-  }
-  return columns;
-}
-
-function sortColumnNames(names: string[]): string[] {
-  return names.sort((a, b) => {
-    if (a === 'Untagged') return 1;
-    if (b === 'Untagged') return -1;
-    return a.localeCompare(b);
-  });
 }
 
 export default function DeckCardsView({ deckId, cards, allTags }: Props) {

@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3';
+import { ensureLocalYgoImage } from './ygoprodeck-cache';
 
 export interface UpsertCardInput {
   game: string;
@@ -10,9 +11,15 @@ export interface UpsertCardInput {
 }
 
 /**
- * Inserts a card if it's new, or refreshes its cached fields (name, image,
- * attributes) if we've seen it before. Returns the card's internal id.
+ * Yugioh images are re-hosted locally (YGOPRODeck's terms); other games use the
+ * source URL. Async, so call it before opening a db.transaction().
  */
+export async function resolveImageUrl(game: string, externalId: string, imageUrl: string | null): Promise<string | null> {
+  if (game !== 'yugioh') return imageUrl;
+  return (await ensureLocalYgoImage(externalId, imageUrl)) ?? imageUrl;
+}
+
+/** Inserts a card or refreshes its cached fields. Returns the card's internal id. */
 export function upsertCard(db: Database.Database, input: UpsertCardInput): number {
   const upsert = db.prepare(
     `INSERT INTO cards (game, external_id, name, set_code, image_url, attributes)
